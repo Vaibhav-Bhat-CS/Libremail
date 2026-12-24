@@ -3,11 +3,24 @@ import * as nip44 from 'https://esm.sh/nostr-tools@2.10.4/nip44';
 import { bytesToHex, hexToBytes } from 'https://esm.sh/@noble/hashes@1.3.3/utils';
 
 const HEX_64 = /^[0-9a-f]{64}$/i;
+const MAX_MESSAGE_BYTES = 60 * 1024;
 
-self.onmessage = async (e) => {
-  const { id, action, payload } = e.data;
+function requireHexKey(value, label) {
+  if (typeof value !== 'string' || !HEX_64.test(value)) {
+    throw new Error(`${label} must be a 32-byte hexadecimal key.`);
+  }
+  return hexToBytes(value);
+}
+
+self.onmessage = async event => {
+  const { id, action, payload } = event.data || {};
+  if (!Number.isSafeInteger(id)) return;
 
   try {
+    if (!payload || typeof payload !== 'object') {
+      throw new Error('Cryptographic request payload is invalid.');
+    }
+
     if (action === 'initIdentity') {
       const savedHexKey = typeof payload?.savedHexKey === 'string' ? payload.savedHexKey.trim().toLowerCase() : '';
       const hex = savedHexKey && HEX_64.test(savedHexKey) ? savedHexKey : bytesToHex(generateSecretKey());
@@ -19,21 +32,31 @@ self.onmessage = async (e) => {
 
     if (action === 'encryptEmail') {
       const { senderSkHex, recipientPk, payloadObj, replyToId } = payload;
-      if (!senderSkHex || !recipientPk || !HEX_64.test(String(recipientPk).trim())) {
-        throw new Error('Missing or invalid sender/recipient key material.');
+      const senderSk = requireHexKey(senderSkHex, 'Sender secret key');
+      if (typeof recipientPk !== 'string' || !HEX_64.test(recipientPk.trim())) {
+        throw new Error('Recipient public key must be a 32-byte hexadecimal key.');
       }
-      const senderSk = hexToBytes(senderSkHex);
+      if (!payloadObj || typeof payloadObj !== 'object' || Array.isArray(payloadObj)) {
+        throw new Error('Message content is invalid.');
+      }
+      if (replyToId != null && (typeof replyToId !== 'string' || !HEX_64.test(replyToId))) {
+        throw new Error('Reply reference must be a 32-byte event ID.');
+      }
       const senderPk = getPublicKey(senderSk);
       const normalizedRecipientPk = String(recipientPk).trim().toLowerCase();
+      const content = JSON.stringify(payloadObj);
+      if (new TextEncoder().encode(content).byteLength > MAX_MESSAGE_BYTES) {
+        throw new Error('Message is too large to encrypt.');
+      }
       const tags = [['p', normalizedRecipientPk]];
-      if (replyToId) tags.push(['e', replyToId, '', 'reply']);
+      if (replyToId) tags.push(['e', replyToId.toLowerCase(), '', 'reply']);
 
       const rumor = {
         kind: 14,
         pubkey: senderPk,
         created_at: Math.floor(Date.now() / 1000),
         tags,
-        content: JSON.stringify(payloadObj || {}),
+        content,
       };
 
       const convKey = nip44.v2.utils.getConversationKey(senderSk, normalizedRecipientPk);
@@ -77,7 +100,8 @@ self.onmessage = async (e) => {
       }
 
       const recipientTagMatches = Array.isArray(giftWrapEvent.tags)
-        && giftWrapEvent.tags.some(([tag, value]) => tag === 'p' && value && value.toLowerCase() === recipientPk.toLowerCase());
+        && giftWrapEvent.tags.some(tag => Array.isArray(tag) && tag[0] === 'p' &&
+          typeof tag[1] === 'string' && tag[1].toLowerCase() === recipientPk.toLowerCase());
       if (!recipientTagMatches || giftWrapEvent.kind !== 1059) {
         self.postMessage({ id, success: true, data: null });
         return;
@@ -92,30 +116,34 @@ self.onmessage = async (e) => {
 
       const sealKey = nip44.v2.utils.getConversationKey(recipientSk, seal.pubkey);
       const rumor = JSON.parse(nip44.v2.decrypt(seal.content, sealKey));
-      if (!rumor || rumor.kind !== 14 || !Array.isArray(rumor.tags) || !rumor.content) {
+      if (!rumor || rumor.kind !== 14 || rumor.pubkey !== seal.pubkey ||
+          !Array.isArray(rumor.tags) || typeof rumor.content !== 'string') {
         self.postMessage({ id, success: true, data: null });
         return;
       }
 
-      const intendedRecipient = rumor.tags.some(([tag, value]) => tag === 'p' && value && value.toLowerCase() === recipientPk.toLowerCase());
+      const intendedRecipient = rumor.tags.some(tag => Array.isArray(tag) && tag[0] === 'p' &&
+        typeof tag[1] === 'string' && tag[1].toLowerCase() === recipientPk.toLowerCase());
       if (!intendedRecipient) {
         self.postMessage({ id, success: true, data: null });
         return;
       }
 
       const data = JSON.parse(rumor.content);
-      if (!data || typeof data !== 'object') {
+      if (!data || typeof data !== 'object' || typeof data.body !== 'string' ||
+          (data.subject != null && typeof data.subject !== 'string')) {
         self.postMessage({ id, success: true, data: null });
         return;
       }
 
-      const replyTag = rumor.tags.find(t => t[0] === 'e');
+      const replyTag = rumor.tags.find(tag => Array.isArray(tag) && tag[0] === 'e' &&
+        typeof tag[1] === 'string' && HEX_64.test(tag[1]));
       const decrypted = {
         id: giftWrapEvent.id,
         from: seal.pubkey,
         subject: typeof data.subject === 'string' ? data.subject : '(No Subject)',
         body: typeof data.body === 'string' ? data.body : '',
-        senderHandle: typeof data.senderHandle === 'string' ? data.senderHandle : null,
+        senderHandle: typeof data.senderHandle === 'string' ? data.senderHandle.slice(0, 256) : null,
         replyTo: replyTag ? replyTag[1] : null,
         time: Number.isFinite(rumor.created_at) ? rumor.created_at * 1000 : Date.now(),
       };
@@ -123,7 +151,11 @@ self.onmessage = async (e) => {
       self.postMessage({ id, success: true, data: decrypted });
       return;
     }
-  } catch (err) {
-    self.postMessage({ id, success: false, error: err.message });
+  } catch (error) {
+    self.postMessage({
+      id,
+      success: false,
+      error: error instanceof Error ? error.message : 'Cryptographic operation failed.',
+    });
   }
 };

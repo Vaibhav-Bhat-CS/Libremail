@@ -1,35 +1,52 @@
 import { hexToBytes } from 'https://esm.sh/@noble/hashes@1.3.3/utils';
 
 const HEX_64 = /^[0-9a-f]{64}$/i;
+const REQUEST_TIMEOUT_MS = 30000;
 const worker = new Worker(new URL('./crypto-worker.js', import.meta.url), { type: 'module' });
 
 let messageId = 0;
 const pendingRequests = new Map();
 
 worker.onmessage = event => {
-  const { id, success, data, error } = event.data;
+  const { id, success, data, error } = event.data || {};
   const request = pendingRequests.get(id);
   if (!request) return;
   pendingRequests.delete(id);
+  clearTimeout(request.timeout);
   if (success) request.resolve(data);
-  else request.reject(new Error(error));
+  else request.reject(new Error(error || 'Cryptographic operation failed.'));
 };
 
 worker.onerror = event => {
+  event.preventDefault();
   for (const [id, request] of pendingRequests) {
+    clearTimeout(request.timeout);
     pendingRequests.delete(id);
     request.reject(new Error(event.message || 'Cryptography worker failed.'));
+  }
+};
+
+worker.onmessageerror = () => {
+  for (const [id, request] of pendingRequests) {
+    clearTimeout(request.timeout);
+    pendingRequests.delete(id);
+    request.reject(new Error('Could not read the cryptography worker response.'));
   }
 };
 
 function runInWorker(action, payload) {
   return new Promise((resolve, reject) => {
     const id = ++messageId;
-    pendingRequests.set(id, { resolve, reject });
+    const timeout = setTimeout(() => {
+      pendingRequests.delete(id);
+      reject(new Error('Cryptographic operation timed out.'));
+    }, REQUEST_TIMEOUT_MS);
+    pendingRequests.set(id, { resolve, reject, timeout });
     try {
       worker.postMessage({ id, action, payload });
     } catch (error) {
       pendingRequests.delete(id);
+      clearTimeout(timeout);
       reject(error);
     }
   });
@@ -65,7 +82,7 @@ export async function resolveRecipient(input) {
 }
 
 export async function encryptEmail(senderSk, recipientPk, payloadObj, replyToId = null) {
-  if (!senderSk || typeof recipientPk !== 'string' || !HEX_64.test(recipientPk.trim())) {
+  if (!(senderSk instanceof Uint8Array) || typeof recipientPk !== 'string' || !HEX_64.test(recipientPk.trim())) {
     throw new Error('Missing or invalid sender/recipient key material.');
   }
   return await runInWorker('encryptEmail', {
@@ -77,7 +94,7 @@ export async function encryptEmail(senderSk, recipientPk, payloadObj, replyToId 
 }
 
 export async function decryptEmail(recipientSk, giftWrapEvent) {
-  if (!recipientSk || !giftWrapEvent) return null;
+  if (!(recipientSk instanceof Uint8Array) || !giftWrapEvent) return null;
   return await runInWorker('decryptEmail', {
     recipientSkHex: bytesToHex(recipientSk),
     giftWrapEvent
