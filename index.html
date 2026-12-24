@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>LibreMail — Decentralized Webmail</title>
-  <link rel="stylesheet" href="css/styles.css?v=4">
-  <link rel="stylesheet" href="css/controls.css?v=4">
+  <link rel="stylesheet" href="css/styles.css?v=5">
+  <link rel="stylesheet" href="css/controls.css?v=5">
 </head>
 <body>
   <header>
     <div class="logo">✉️ LibreMail</div>
     <div class="search-bar">
-      <input type="text" id="search-input" placeholder="Search encrypted mail..." aria-label="Search messages">
+      <input type="search" id="search-input" placeholder="Search encrypted mail..." aria-label="Search messages">
     </div>
     <button class="account-pill" id="copy-address-btn" type="button" title="Copy your public key" aria-label="Copy your public key">
       <span class="dot" aria-hidden="true"></span>
@@ -24,16 +24,16 @@
     <aside aria-label="Mail navigation">
       <button class="compose-btn" id="compose-btn" type="button">✏️ Compose</button>
       <nav aria-label="Mail folders">
-        <div class="nav-item active" id="nav-inbox" data-folder="inbox"><span>📥 Inbox</span><span id="count-inbox">0</span></div>
-        <div class="nav-item" id="nav-starred" data-folder="starred"><span>⭐ Starred</span></div>
-        <div class="nav-item" id="nav-sent" data-folder="sent"><span>📤 Sent</span></div>
-        <div class="nav-item" id="nav-trash" data-folder="trash"><span>🗑️ Trash</span></div>
-        <div class="nav-item" id="nav-contacts" data-folder="contacts"><span>👥 Contacts</span></div>
+        <button class="nav-item active" id="nav-inbox" data-folder="inbox" type="button" aria-current="page"><span>📥 Inbox</span><span id="count-inbox">0</span></button>
+        <button class="nav-item" id="nav-starred" data-folder="starred" type="button"><span>⭐ Starred</span></button>
+        <button class="nav-item" id="nav-sent" data-folder="sent" type="button"><span>📤 Sent</span></button>
+        <button class="nav-item" id="nav-trash" data-folder="trash" type="button"><span>🗑️ Trash</span></button>
+        <button class="nav-item" id="nav-contacts" data-folder="contacts" type="button"><span>👥 Contacts</span></button>
       </nav>
 
       <div class="relay-box">
         <label for="custom-relay"><strong>Relay server</strong></label>
-        <input type="text" id="custom-relay" value="wss://relay.primal.net" autocomplete="url">
+        <input type="url" id="custom-relay" value="wss://relay.primal.net" autocomplete="url">
         <button id="save-relay-btn" type="button">Connect to relay</button>
       </div>
     </aside>
@@ -58,22 +58,25 @@
     </main>
   </div>
 
-  <div class="compose-modal" id="compose-modal" role="dialog" aria-modal="true" aria-labelledby="compose-title">
+  <section class="compose-modal" id="compose-modal" role="dialog" aria-labelledby="compose-title" aria-hidden="true">
     <div class="compose-header">
       <span id="compose-title">New Message</span>
       <button class="close-btn" id="close-compose-btn" type="button" aria-label="Close compose window" title="Close">✕</button>
     </div>
-    <input type="text" id="to-input" list="contact-suggestions" placeholder="Recipient public key or saved contact" aria-label="Recipient public key or saved contact">
+    <label class="visually-hidden" for="to-input">Recipient public key or saved contact</label>
+    <input type="text" id="to-input" list="contact-suggestions" placeholder="Recipient public key or saved contact" autocomplete="off">
     <datalist id="contact-suggestions"></datalist>
-    <input type="text" id="sub-input" placeholder="Subject" aria-label="Subject">
-    <textarea id="body-input" rows="8" placeholder="Write your end-to-end encrypted email..." aria-label="Message body"></textarea>
+    <label class="visually-hidden" for="sub-input">Subject</label>
+    <input type="text" id="sub-input" placeholder="Subject" maxlength="200">
+    <label class="visually-hidden" for="body-input">Message body</label>
+    <textarea id="body-input" rows="8" maxlength="20000" placeholder="Write your end-to-end encrypted email..."></textarea>
     <input type="hidden" id="reply-id-input">
     <div class="compose-footer">
       <button class="send-btn" id="send-btn" type="button">Send message</button>
       <span class="crypto-tag">🔒 Encrypted message</span>
     </div>
-  </div>
+  </section>
 
-  <script type="module" src="js/app.js?v=4"></script>
+  <script type="module" src="js/app.js?v=5"></script>
 </body>
 </html>

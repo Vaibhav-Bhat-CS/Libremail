@@ -33,21 +33,26 @@ export const ui = {
   },
 
   createMailRowHTML(msg, myPublicKey) {
-    const label = msg.from === myPublicKey
-      ? `To: ${store.formatAddress(msg.to)}`
-      : store.formatAddress(msg.from);
-    const timeStr = new Date(msg.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    const subject = String(msg.subject || '(No Subject)').trim() || '(No Subject)';
-    const body = String(msg.body || '').trim();
-    const starLabel = msg.starred ? 'Unstar message' : 'Star message';
+    const item = msg || {};
+    const label = item.from === myPublicKey
+      ? `To: ${store.formatAddress(item.to)}`
+      : store.formatAddress(item.from);
+    const candidateDate = new Date(item.time || Date.now());
+    const date = Number.isNaN(candidateDate.getTime()) ? new Date() : candidateDate;
+    const timeStr = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const subject = String(item.subject || '(No Subject)').trim() || '(No Subject)';
+    const body = String(item.body || '').trim();
+    const starLabel = item.starred ? 'Unstar message' : 'Star message';
 
     return `
-      <div class="mail-row" data-id="${escapeHtml(msg.id)}">
-        <button type="button" class="star ${msg.starred ? 'starred' : ''}" data-star="${escapeHtml(msg.id)}" aria-label="${starLabel}" aria-pressed="${Boolean(msg.starred)}" title="${starLabel}">★</button>
-        <div class="sender">${escapeHtml(label)}</div>
-        <div class="snippet"><strong>${escapeHtml(subject)}</strong> — ${escapeHtml(body)}</div>
-        <div class="time">${timeStr}</div>
-      </div>
+      <article class="mail-row" data-id="${escapeHtml(item.id)}">
+        <button type="button" class="star ${item.starred ? 'starred' : ''}" data-star="${escapeHtml(item.id)}" aria-label="${starLabel}" aria-pressed="${Boolean(item.starred)}" title="${starLabel}">★</button>
+        <button type="button" class="mail-open" data-id="${escapeHtml(item.id)}" aria-label="Open message from ${escapeHtml(label)}: ${escapeHtml(subject)}">
+          <span class="sender">${escapeHtml(label)}</span>
+          <span class="snippet"><strong>${escapeHtml(subject)}</strong><span aria-hidden="true"> — </span>${escapeHtml(body)}</span>
+          <time class="time" datetime="${escapeHtml(date.toISOString())}">${timeStr}</time>
+        </button>
+      </article>
     `;
   },
 
@@ -88,12 +93,12 @@ export const ui = {
       const name = c && c.name ? c.name : 'Unknown';
       const pubkey = c && c.pubkey ? c.pubkey : '';
       return `
-        <div class="mail-row contact-row">
+        <article class="mail-row contact-row">
           <div>
             <strong>${escapeHtml(name)}</strong>
             ${c && c.nip05 ? `<span class="nip05-badge">${escapeHtml(c.nip05)}</span>` : ''}
             <div class="contact-key">${escapeHtml(pubkey)}</div>
-          </div>
+          </article>
           <div class="contact-actions">
             <button type="button" class="action-btn" data-email-to="${escapeHtml(pubkey)}" title="Compose an email to ${escapeHtml(name)}">✉️ Mail</button>
             <button type="button" class="action-btn" data-delete-contact="${index}" title="Remove ${escapeHtml(name)} from contacts">🗑️ Remove</button>
@@ -118,7 +123,7 @@ export const ui = {
 
     readerEl.innerHTML = `
       <div class="reader-header">
-        <div class="reader-subject">${escapeHtml(subjectText)}</div>
+        <h1 class="reader-subject">${escapeHtml(subjectText)}</h1>
         <button type="button" class="action-btn" id="back-btn" title="Return to ${escapeHtml(store.currentFolder)}">← Back to ${escapeHtml(store.currentFolder)}</button>
       </div>
       <div class="reader-meta">
@@ -139,6 +144,7 @@ export const ui = {
 
     const backBtn = document.getElementById('back-btn');
     if (backBtn) backBtn.onclick = handlers.onBack;
+    if (backBtn) backBtn.focus();
 
     if (isTrash) {
       const restoreBtn = document.getElementById('restore-btn');
@@ -195,13 +201,19 @@ export const ui = {
     if (subInput) subInput.value = subject;
     if (replyIdInput) replyIdInput.value = replyId;
     if (composeTitle) composeTitle.textContent = replyId ? 'Reply Message' : 'New Message';
-    if (composeModal) composeModal.style.display = 'flex';
+    if (composeModal) {
+      composeModal.style.display = 'flex';
+      composeModal.setAttribute('aria-hidden', 'false');
+    }
     if (toInput) toInput.focus();
   },
 
   closeCompose() {
     const composeModal = document.getElementById('compose-modal');
-    if (composeModal) composeModal.style.display = 'none';
+    if (composeModal) {
+      composeModal.style.display = 'none';
+      composeModal.setAttribute('aria-hidden', 'true');
+    }
     const composeButton = document.getElementById('compose-btn');
     if (composeButton) composeButton.focus();
   }
